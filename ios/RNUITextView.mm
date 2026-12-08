@@ -136,6 +136,7 @@ static NSLineBreakMode RCTNSLineBreakModeFromEllipsizeMode(RNUITextViewEllipsize
   NSUInteger _highlightGeneration;
   BOOL _suppressSelectionChange;
   BOOL _textLayoutNeedsUpdate;
+  BOOL _textNeedsUpdate;
 }
 
 + (ComponentDescriptorProvider)componentDescriptorProvider
@@ -237,9 +238,8 @@ static NSLineBreakMode RCTNSLineBreakModeFromEllipsizeMode(RNUITextViewEllipsize
 - (void)layoutSubviews
 {
   [super layoutSubviews];
-  // Keep the inner view in sync synchronously, like RCTParagraphComponentView.
-  // Deferring this to drawRect can leave UITextView at an intermediate width
-  // after a rotation because display invalidations may be coalesced.
+  // Keep the inner view in sync synchronously, like RCTParagraphComponentView,
+  // then apply the text once the frame is in place.
   if (!CGRectEqualToRect(_textView.frame, _view.frame)) {
     const NSRange savedRange = _textView.selectedRange;
     _suppressSelectionChange = YES;
@@ -251,11 +251,17 @@ static NSLineBreakMode RCTNSLineBreakModeFromEllipsizeMode(RNUITextViewEllipsize
     _suppressSelectionChange = NO;
 
     _textLayoutNeedsUpdate = YES;
-    [self setNeedsDisplay];
+  }
+  if (_textNeedsUpdate || _textLayoutNeedsUpdate) {
+    _textNeedsUpdate = NO;
+    [self updateText];
   }
 }
 
-- (void)drawRect:(CGRect)rect
+// Called from layoutSubviews, not drawRect:. Overriding drawRect: makes UIKit
+// give the view a backing store the size of its bounds, even though nothing is
+// drawn into it.
+- (void)updateText
 {
   if (!_state) {
     return;
@@ -359,7 +365,8 @@ static NSLineBreakMode RCTNSLineBreakModeFromEllipsizeMode(RNUITextViewEllipsize
 - (void)updateState:(const facebook::react::State::Shared &)state oldState:(const facebook::react::State::Shared &)oldState
 {
   _state = std::static_pointer_cast<const RNUITextViewShadowNode::ConcreteState>(state);
-  [self setNeedsDisplay];
+  _textNeedsUpdate = YES;
+  [self setNeedsLayout];
 }
 
 // MARK: - UIGestureRecognizerDelegate
