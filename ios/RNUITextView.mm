@@ -207,11 +207,28 @@ static NSLineBreakMode RCTNSLineBreakModeFromEllipsizeMode(RNUITextViewEllipsize
 - (void)didMoveToWindow
 {
   [super didMoveToWindow];
-  if (self.window) {
-    [self.window addGestureRecognizer:_outsideTapRecognizer];
-  } else {
+  [self updateOutsideTapRecognizer];
+  if (!self.window) {
     [self invalidateActivePress];
     [self clearPressHighlight];
+  }
+}
+
+// The outside-tap recognizer only has work to do while there is a selection to
+// clear, so it is attached to the window only then. Every recognizer on the
+// window hit-tests the window in gestureRecognizer:shouldReceiveTouch: on every
+// touch; one per mounted text view makes each touch cost a hit test per view.
+- (void)updateOutsideTapRecognizer
+{
+  UIWindow *window = self.window;
+  const NSRange selectedRange = _textView.selectedRange;
+  const BOOL hasSelection = selectedRange.location != NSNotFound && selectedRange.length > 0;
+  if (window != nil && hasSelection) {
+    if (_outsideTapRecognizer.view != window) {
+      [_outsideTapRecognizer.view removeGestureRecognizer:_outsideTapRecognizer];
+      [window addGestureRecognizer:_outsideTapRecognizer];
+    }
+  } else if (_outsideTapRecognizer.view != nil) {
     [_outsideTapRecognizer.view removeGestureRecognizer:_outsideTapRecognizer];
   }
 }
@@ -285,6 +302,8 @@ static NSLineBreakMode RCTNSLineBreakModeFromEllipsizeMode(RNUITextViewEllipsize
       _textView.selectedRange = savedRange;
     }
     _suppressSelectionChange = NO;
+    // The selection is gone if it no longer fits the new text.
+    [self updateOutsideTapRecognizer];
   }
   _textLayoutNeedsUpdate = NO;
 
@@ -827,6 +846,7 @@ static NSLineBreakMode RCTNSLineBreakModeFromEllipsizeMode(RNUITextViewEllipsize
   if (_suppressSelectionChange) {
     return;
   }
+  [self updateOutsideTapRecognizer];
 
   const NSRange selectedRange = textView.selectedRange;
   if (_pressIsActive && selectedRange.location != NSNotFound && selectedRange.length > 0) {
@@ -836,6 +856,7 @@ static NSLineBreakMode RCTNSLineBreakModeFromEllipsizeMode(RNUITextViewEllipsize
       _suppressSelectionChange = YES;
       textView.selectedTextRange = nil;
       _suppressSelectionChange = NO;
+      [self updateOutsideTapRecognizer];
       return;
     }
 
